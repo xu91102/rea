@@ -230,13 +230,24 @@ const writeTextPartsOwned = async (
   }
 };
 
-/** Recognize only host codes that establish a publication resource refusal. */
+class HardLinkPublicationRefusal extends Error {
+  constructor(
+    readonly systemCode: NonNullable<EvidenceFileError["systemCode"]>,
+    cause: unknown,
+  ) {
+    super("Atomic no-overwrite hard link refused", { cause });
+  }
+}
+
+/** Classify staging or publication failures without inferring a refused link from an unrelated syscall. */
 const classifyWriteFailure = (
   cause: unknown,
 ): {
   readonly reason: EvidenceFileError["reason"];
-  readonly systemCode?: "EFBIG" | "ENOSPC" | "EDQUOT";
+  readonly systemCode?: NonNullable<EvidenceFileError["systemCode"]>;
 } => {
+  if (cause instanceof HardLinkPublicationRefusal)
+    return { reason: "hard-link-refused", systemCode: cause.systemCode };
   const code = fileErrorCode(cause);
   return code === "EFBIG" || code === "ENOSPC" || code === "EDQUOT"
     ? { reason: "storage-limit", systemCode: code }
@@ -313,9 +324,9 @@ const publishFile = async (
     if (overwrite) {
       await rename(staged, destination);
       owner.recordPublishedRename();
+    } else {
+      await publishWithoutOverwrite(staged, destination);
     }
-    // A hard link publishes complete bytes atomically and cannot replace an existing name.
-    else await link(staged, destination);
     outcome = ok({ path: destination, bytes: written.value });
   } catch (cause: unknown) {
     outcome = err(cause);
@@ -336,6 +347,27 @@ const publishFile = async (
     );
   if (!outcome.ok) throw outcome.error;
   return outcome.value.bytes;
+};
+
+/** A hard link publishes complete bytes atomically and cannot replace an existing name. */
+const publishWithoutOverwrite = async (
+  staged: string,
+  destination: string,
+): Promise<void> => {
+  try {
+    await link(staged, destination);
+  } catch (cause: unknown) {
+    const code = fileErrorCode(cause);
+    if (
+      code === "EPERM" ||
+      code === "ENOTSUP" ||
+      code === "EOPNOTSUPP" ||
+      code === "ENOSYS" ||
+      code === "EXDEV"
+    )
+      throw new HardLinkPublicationRefusal(code, cause);
+    throw cause;
+  }
 };
 
 /** Keep staging on the destination filesystem without imposing a shorter path ceiling. */

@@ -761,6 +761,8 @@ const evidenceFileMessage = ({
       : systemCode === undefined
         ? "A host filesystem resource limit prevented Evidence publication. Check the file-size allowance, filesystem space and quota before retrying."
         : "The filesystem lacks space or quota for Evidence publication. Free space or increase quota and retry.";
+  if (reason === "hard-link-refused")
+    return "The filesystem refused the hard link needed for atomic publication without overwrite. Choose an output filesystem that permits hard links, or allow overwrite only if replacing the destination is acceptable.";
   if (reason === "symlink-traversal")
     return "The selected path cannot be resolved because its symbolic-link chain loops or exceeds the host traversal limit. Repair the chain or select another path.";
   if (reason === "missing")

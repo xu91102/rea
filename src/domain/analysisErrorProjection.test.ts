@@ -1061,6 +1061,7 @@ describe("analysis error projection: evidence files", () => {
     ["write", "missing", "invalid_request", "invalid_input"],
     ["write", "exists", "invalid_request", "invalid_input"],
     ["write", "path-limit", "resource_constraint", "resource_constraint"],
+    ["write", "hard-link-refused", "capability_unavailable", "unavailable"],
     [
       "read",
       "invalid-json",

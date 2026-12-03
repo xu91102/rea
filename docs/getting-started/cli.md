@@ -1223,6 +1223,12 @@ OS pathname ceiling prevents its internal staging name, REA retries in a shorter
 ancestor on that same filesystem and removes the unused stage. Existing output
 protection still applies. A genuine pathname refusal uses `resource_constraint`
 with `details.reason: path-limit` and `boundary: filesystem-path`.
+When the filesystem refuses the hard link needed for atomic publication without
+overwrite, the CLI and MCP report `capability_unavailable` with
+`details.reason: hard-link-refused` and the host's `system_code`. Choose an
+output filesystem that permits hard links. Allow replacement with
+`--overwrite` on the CLI or `overwrite: true` on MCP only when replacing the
+destination is acceptable.
 
 For application traces and version comparisons, see
 [JavaScript application workflows](../guides/javascript/javascript-application-workflows.md).

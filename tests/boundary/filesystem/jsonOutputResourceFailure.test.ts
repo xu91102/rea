@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
-const failure = vi.hoisted(() => ({ code: "" }));
+const failure = vi.hoisted(() => ({ code: "", linkCode: "" }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const filesystem = await importOriginal<typeof import("node:fs/promises")>();
   return {
@@ -14,6 +14,13 @@ vi.mock("node:fs/promises", async (importOriginal) => {
           code: failure.code,
         });
       return filesystem.mkdtemp(...args);
+    },
+    link: async (...args: Parameters<typeof filesystem.link>) => {
+      if (failure.linkCode !== "")
+        throw Object.assign(new Error("controlled hard-link refusal"), {
+          code: failure.linkCode,
+        });
+      return filesystem.link(...args);
     },
   };
 });
@@ -134,3 +141,90 @@ it.each([false, true])(
     }
   },
 );
+
+it.each([
+  ["EPERM", false],
+  ["ENOTSUP", false],
+  ["EOPNOTSUPP", false],
+  ["ENOSYS", false],
+  ["EXDEV", false],
+  ["ENOTSUP", true],
+] as const)(
+  "reports %s from no-overwrite publication (cleanup fails: %s)",
+  async (code, cleanupFails) => {
+    const root = await createTestTempDirectory("rea-write-link-");
+    const output = join(root, "out.json");
+    const resources = new ArtifactResourceScope();
+    const { OwnedStagedOutput } =
+      await import("../../../src/filesystem/OwnedStagedOutput.js");
+    const close = vi.spyOn(OwnedStagedOutput.prototype, "close");
+    if (cleanupFails)
+      close.mockRejectedValueOnce(new Error("controlled cleanup refusal"));
+    failure.linkCode = code;
+    try {
+      const result = await writeTextParts(["bytes"], output, false, resources);
+      if (result.ok) throw new Error("Expected the hard link to be refused");
+      const redacted = redactExplicitFailure(result.error, [
+        "unrelated-secret",
+      ]);
+      const projected = projectAnalysisError(redacted);
+      const expected = {
+        operation: "write",
+        reason: "hard-link-refused",
+        system_code: code,
+        path: output,
+      };
+      expect(projected).toMatchObject({
+        code: cleanupFails ? "cleanup_incomplete" : "capability_unavailable",
+        details: expected,
+      });
+      const entries = await readdir(root);
+      expect(entries).not.toContain("out.json");
+      expect(entries).toHaveLength(cleanupFails ? 1 : 0);
+      if (cleanupFails) {
+        expect(resources.hasPending).toBe(true);
+        await resources.retryCleanup();
+        expect(resources.hasPending).toBe(false);
+      }
+      expect(await readdir(root)).toEqual([]);
+      expect(projectAnalysisError(redacted)).toMatchObject({
+        code: "capability_unavailable",
+        category: "unavailable",
+        retry_class: "change_first",
+        details: expected,
+      });
+      expect(projectAnalysisError(redacted).remediation.action).toContain(
+        "filesystem that permits hard links",
+      );
+    } finally {
+      failure.linkCode = "";
+      close.mockRestore();
+      await resources.close();
+    }
+  },
+);
+
+it("keeps EPERM from staging separate from a hard-link refusal", async () => {
+  const root = await createTestTempDirectory("rea-write-stage-");
+  const resources = new ArtifactResourceScope();
+  onTestFinished(() => resources.close());
+  failure.code = "EPERM";
+  try {
+    const result = await writeTextParts(
+      ["bytes"],
+      join(root, "out.json"),
+      false,
+      resources,
+    );
+    if (result.ok) throw new Error("Expected staging to be refused");
+    const projected = projectAnalysisError(result.error);
+    expect(projected).toMatchObject({
+      code: "execution_failure",
+      details: { operation: "write", reason: "io" },
+    });
+    expect(projected.details).not.toHaveProperty("system_code");
+    expect(await readdir(root)).toEqual([]);
+  } finally {
+    failure.code = "";
+  }
+});
