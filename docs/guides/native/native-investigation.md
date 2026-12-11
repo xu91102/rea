@@ -474,8 +474,13 @@ the complete trace and returns counts and its parent Evidence ID. Use
 collection: "references", offset: 0, limit: 64}` to page the original rows;
 `matches` and `unknowns` are separate collections. Matches accept an exact
 `address`; references accept exact `source_address` and `target_address`
-filters. Row indices refer to the retained collection, and page coverage does not establish provider discovery
-completeness. `list_unknowns` pages the independently managed question heads.
+filters. Pages may end before the requested limit to fit the view byte
+budget. Follow `coverage.next_offset` for the next page. A row too large for
+the view budget is returned on its own, subject to the transport's delivery
+limit. If the required page metadata itself cannot fit, read the complete
+parent with the `evidence-json` view or from its Evidence bundle. Row indices
+refer to the retained collection, and page coverage does not establish
+provider discovery completeness. `list_unknowns` pages the independently managed question heads.
 In the one-shot CLI, `rea trace ... --detail summary --evidence_output PATH`
 stores the trace and its linked source Evidence for later
 `inspect-analysis-view` calls. This bundle does not include the CLI session's

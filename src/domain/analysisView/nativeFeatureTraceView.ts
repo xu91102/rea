@@ -7,8 +7,17 @@ import {
   literalFeatureTraceSchema,
 } from "../native/literalFeatureTrace.js";
 import { ok } from "../result.js";
-import { invalidAnalysisView } from "./analysisViewErrors.js";
-import { selectViewRows } from "./selectViewRows.js";
+import type { JsonValue } from "../jsonValue.js";
+import {
+  ANALYSIS_VIEW_PAGE_BYTES,
+  analysisViewPageTooLarge,
+  invalidAnalysisView,
+} from "./analysisViewErrors.js";
+import { viewPageBytesWithDigest } from "./analysisViewPageBudget.js";
+import {
+  PLACEHOLDER_COVERAGE,
+  selectViewPageWithSingleRowFallback,
+} from "./byteBoundedViewRows.js";
 import {
   createAnalysisViewResultReader,
   type AnalysisViewParent,
@@ -22,7 +31,6 @@ import {
 import {
   boundedViewLimitations,
   completeWithinViewCoverage,
-  pageViewCoverage,
 } from "./analysisViewCoverage.js";
 
 const page = analysisViewPageFields("native-feature-trace");
@@ -133,19 +141,40 @@ export const projectNativeFeatureTraceView = (
     matches?: (value: Value) => boolean,
   ) => {
     const collection: Request["collection"] = request.collection;
-    const { rows, total } = selectViewRows(
-      values,
-      request,
-      matches,
-      (value, source_index) => ({ source_index, value }),
-    );
-    return ok({
+    const context = {
       ...shared,
       kind: "native-feature-trace" as const,
-      view: { ...request, collection },
-      items: { collection, rows },
-      coverage: pageViewCoverage(request.offset, rows.length, total),
-    });
+      view: request,
+    };
+    const emptyPage = { ...context, items: { collection, rows: [] } };
+    const { items: rows, coverage } = selectViewPageWithSingleRowFallback(
+      values,
+      request,
+      { matches, project: (value, source_index) => ({ source_index, value }) },
+      context,
+      `native trace ${collection}`,
+      {
+        envelope: {
+          ...emptyPage,
+          coverage: PLACEHOLDER_COVERAGE,
+        } as JsonValue,
+      },
+    );
+    if (
+      rows.length <= 1 &&
+      viewPageBytesWithDigest({ ...emptyPage, coverage } as JsonValue) >
+        ANALYSIS_VIEW_PAGE_BYTES
+    )
+      return analysisViewPageTooLarge(
+        parent.evidenceId,
+        "The native trace view exceeds the page byte allowance before adding any rows.",
+        {
+          collection,
+          narrowing:
+            'Read the complete parent with the "evidence-json" view or from its Evidence bundle.',
+        },
+      );
+    return ok({ ...context, items: { collection, rows }, coverage });
   };
   switch (view.collection) {
     case "matches":
