@@ -188,11 +188,10 @@ function persianSearchText(text) {
 }
 
 function foldLatinAccents(text, locale) {
-  const accents = /^fr(?:-|$)/i.test(locale)
-    ? /[àâäçéèêëîïôöùûüÿ]/gu
-    : /^es(?:-|$)/i.test(locale)
-      ? /[áéíóú]/gu
-      : null;
+  let accents;
+  if (/^fr(?:-|$)/i.test(locale)) accents = /[àâäçéèêëîïôöùûüÿ]/gu;
+  else if (/^es(?:-|$)/i.test(locale)) accents = /[áéíóú]/gu;
+  else if (/^pt(?:-|$)/i.test(locale)) accents = /[áàâãçéêíóôõúü]/gu;
   return accents
     ? text.replaceAll(accents, (letter) => letter.normalize("NFD")[0])
     : text;

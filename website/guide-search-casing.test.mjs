@@ -72,6 +72,7 @@ await test("Guide search preserves locale casing, folds width, and reconciles re
             ["Año de publicación", "es-year"],
             ["Exécuter un aperçu", "fr-preview"],
             ["Pingüino", "es-penguin"],
+            ["Configuração e atualizações", "pt-setup"],
           ],
         },
       ],
@@ -174,6 +175,11 @@ await test("Guide search preserves locale casing, folds width, and reconciles re
   assert.deepEqual(await lookup("configuracion"), []);
   assert.deepEqual(await lookup("Exporter?"), ["#browser-fr"]);
   assert.deepEqual(await lookup("Exporter ?"), ["#browser-fr"]);
+  assert.deepEqual(await lookup("configuracao"), []);
+  document.documentElement.lang = "pt-BR";
+  assert.deepEqual(await lookup("configuracao atualizacoes"), ["#pt-setup"]);
+  assert.deepEqual(await lookup("año"), ["#es-year"]);
+  assert.deepEqual(await lookup("ano"), []);
   document.documentElement.lang = "ar";
   assert.deepEqual(await lookup("Export?"), ["#browser-ar"]);
   assert.deepEqual(await lookup("Export؟"), ["#browser-ar"]);
